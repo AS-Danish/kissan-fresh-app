@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:kissanfresh/features/delivery/data/location_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kissanfresh/core/utils/custom_snackbar.dart';
@@ -6,6 +8,7 @@ import 'package:kissanfresh/core/navigation.dart';
 import 'package:kissanfresh/core/observable.dart';
 import 'package:kissanfresh/core/providers.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:kissanfresh/features/account/data/notification_service.dart';
 import 'package:kissanfresh/features/account/domain/user_model.dart';
 import 'package:kissanfresh/features/delivery/domain/address_model.dart';
 import 'package:kissanfresh/features/account/data/user_service.dart';
@@ -88,6 +91,7 @@ class OnboardingController extends FeatureController {
       );
 
       await _userService.createUser(userModel);
+      unawaited(NotificationService().restoreRegistration());
 
       // Sync address globally to LocationService for immediate use
       ref.read(locationServiceProvider).currentAddress.value = address;

@@ -8,6 +8,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:kissanfresh/features/delivery/data/maps_cache_service.dart';
 import 'package:kissanfresh/config/app_environment.dart';
+import 'package:kissanfresh/features/account/data/notification_service.dart';
 
 class LocationService extends FeatureController {
   final MapsCacheService _mapsCacheService = MapsCacheService();
@@ -39,12 +40,15 @@ class LocationService extends FeatureController {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       debugPrint('Location services are disabled.');
+      await NotificationService().requestPermissionOnLaunch();
       _showGPSPrompt();
       return;
     }
 
     LocationPermission permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
+      // Finish the launch notification prompt before asking for location.
+      await NotificationService().requestPermissionOnLaunch();
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied) {
         debugPrint('Location permissions are denied');

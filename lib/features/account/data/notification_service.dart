@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:kissanfresh/core/navigation.dart';
 import 'package:kissanfresh/routes/app_routes.dart';
 
-class NotificationService {
+class NotificationService with WidgetsBindingObserver {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
   NotificationService._internal();
@@ -18,7 +19,16 @@ class NotificationService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
+  static const _permissionRequestedKey = 'notificationPermissionRequested';
   bool _isConfigured = false;
+  Future<void>? _launchPermission;
+  Future<void>? _registration;
+
+  bool get _notificationsEnabled =>
+      Hive.box(
+            'user_settings',
+          ).get('isNotificationsEnabled', defaultValue: true)
+          as bool;
 
   bool _isAuthorized(NotificationSettings settings) =>
       settings.authorizationStatus == AuthorizationStatus.authorized ||
@@ -31,25 +41,7 @@ class NotificationService {
     importance: Importance.high,
   );
 
-  Future<void> initialize({bool requestPermission = true}) async {
-    final NotificationSettings settings = requestPermission
-        ? await _fcm.requestPermission(alert: true, badge: true, sound: true)
-        : await _fcm.getNotificationSettings();
-
-    final notificationsEnabled =
-        Hive.box(
-              'user_settings',
-            ).get('isNotificationsEnabled', defaultValue: true)
-            as bool;
-
-    if (_isAuthorized(settings) && notificationsEnabled) {
-      debugPrint('User granted notification permission');
-      await enableNotifications();
-    } else if (requestPermission &&
-        settings.authorizationStatus != AuthorizationStatus.authorized) {
-      debugPrint('User declined or has not accepted notification permission');
-    }
-
+  Future<void> initialize() async {
     if (_isConfigured) return;
     _isConfigured = true;
 
@@ -57,7 +49,11 @@ class NotificationService {
     const AndroidInitializationSettings initializationSettingsAndroid =
         AndroidInitializationSettings('@mipmap/ic_launcher');
     const DarwinInitializationSettings initializationSettingsDarwin =
-        DarwinInitializationSettings();
+        DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        );
     const InitializationSettings initializationSettings =
         InitializationSettings(
           android: initializationSettingsAndroid,
@@ -87,18 +83,13 @@ class NotificationService {
         ?.createNotificationChannel(_channel);
 
     // Handle token refresh
-    _fcm.onTokenRefresh.listen((newToken) {
-      saveTokenToFirestore();
+    _fcm.onTokenRefresh.listen((_) {
+      unawaited(restoreRegistration());
     });
 
     // Handle messages when app is in foreground
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      final enabled =
-          Hive.box(
-                'user_settings',
-              ).get('isNotificationsEnabled', defaultValue: true)
-              as bool;
-      if (!enabled) return;
+      if (!_notificationsEnabled) return;
       debugPrint('Got a message while in the foreground!');
       debugPrint('Message data: ${message.data}');
 
@@ -140,9 +131,44 @@ class NotificationService {
       _handleNotificationData(message.data);
     });
 
+    WidgetsBinding.instance.addObserver(this);
+    await requestPermissionOnLaunch();
+    unawaited(restoreRegistration());
+
     final initialMessage = await _fcm.getInitialMessage();
     if (initialMessage != null) {
       _handleNotificationData(initialMessage.data);
+    }
+  }
+
+  Future<void> requestPermissionOnLaunch() =>
+      _launchPermission ??= _requestPermissionOnLaunch();
+
+  Future<void> _requestPermissionOnLaunch() async {
+    try {
+      final box = Hive.box('user_settings');
+      if (_notificationsEnabled &&
+          box.get(_permissionRequestedKey) != true &&
+          !await hasNotificationPermission()) {
+        await requestNotificationPermission();
+      }
+    } catch (error) {
+      debugPrint('Could not request notification permission at launch: $error');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(restoreRegistration());
+    }
+  }
+
+  Future<void> restoreRegistration() async {
+    try {
+      await enableNotifications();
+    } catch (error) {
+      debugPrint('Could not restore notification registration: $error');
     }
   }
 
@@ -157,17 +183,26 @@ class NotificationService {
       badge: true,
       sound: true,
     );
+    await Hive.box('user_settings').put(_permissionRequestedKey, true);
     return _isAuthorized(settings);
   }
 
   Future<void> enableNotifications() async {
-    await saveTokenToFirestore();
+    if (!_notificationsEnabled) return;
+    final registration = _registration;
+    if (registration != null) return registration;
+
     try {
-      await _fcm.subscribeToTopic('all_users');
-      debugPrint('Subscribed to all_users topic');
-    } catch (e) {
-      debugPrint('Failed to subscribe to topic: $e');
+      await (_registration = _registerForNotifications());
+    } finally {
+      _registration = null;
     }
+  }
+
+  Future<void> _registerForNotifications() async {
+    if (!await hasNotificationPermission() || !_notificationsEnabled) return;
+    await _fcm.subscribeToTopic('all_users');
+    await saveTokenToFirestore();
   }
 
   void _handleNotificationData(Map<String, dynamic> data) {
@@ -216,6 +251,15 @@ class NotificationService {
   }
 
   Future<void> deleteTokenFromFirestore() async {
+    final registration = _registration;
+    if (registration != null) {
+      try {
+        await registration;
+      } catch (error) {
+        debugPrint('Notification registration did not complete: $error');
+      }
+    }
+
     try {
       await _fcm.unsubscribeFromTopic('all_users');
       await _fcm.deleteToken();

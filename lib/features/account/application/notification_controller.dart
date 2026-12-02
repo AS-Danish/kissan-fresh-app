@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:kissanfresh/core/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kissanfresh/core/observable.dart';
@@ -5,9 +7,12 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:kissanfresh/features/account/data/notification_service.dart';
 import 'package:kissanfresh/core/utils/custom_snackbar.dart';
 
-class NotificationController extends FeatureController {
+class NotificationController extends FeatureController
+    with WidgetsBindingObserver {
   final _box = Hive.box('user_settings');
   final _key = 'isNotificationsEnabled';
+  static const _offerReminderAfterKey = 'offerNotificationReminderAfter';
+  static const _offerReminderInterval = Duration(days: 3);
 
   final Observable<bool> isNotificationsEnabled = Observable(false);
   final Observable<bool> isUpdating = Observable(false);
@@ -15,19 +20,71 @@ class NotificationController extends FeatureController {
   @override
   void onInit() {
     super.onInit();
+    WidgetsBinding.instance.addObserver(this);
     _syncWithSystemPermission();
   }
 
+  @override
+  void onClose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.onClose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !isUpdating.value) {
+      _syncWithSystemPermission();
+    }
+  }
+
   Future<void> _syncWithSystemPermission() async {
-    final preferenceEnabled = _box.get(_key, defaultValue: true) as bool;
     try {
       final hasPermission = await NotificationService()
           .hasNotificationPermission();
-      final enabled = preferenceEnabled && hasPermission;
-      isNotificationsEnabled.value = enabled;
-      if (preferenceEnabled != enabled) await _box.put(_key, enabled);
+      if (isUpdating.value) return;
+      final preferenceEnabled = _box.get(_key, defaultValue: true) as bool;
+      isNotificationsEnabled.value = preferenceEnabled && hasPermission;
+      if (isNotificationsEnabled.value &&
+          _box.containsKey(_offerReminderAfterKey)) {
+        await _box.delete(_offerReminderAfterKey);
+      }
     } catch (_) {
       isNotificationsEnabled.value = false;
+    }
+  }
+
+  Future<bool> isOfferReminderDue() async {
+    final service = NotificationService();
+    await service.requestPermissionOnLaunch();
+    final hasPermission = await service.hasNotificationPermission();
+    final preferenceEnabled = _box.get(_key, defaultValue: true) as bool;
+    if (isUpdating.value || (preferenceEnabled && hasPermission)) return false;
+
+    final reminderAfter = _box.get(_offerReminderAfterKey) as int?;
+    if (reminderAfter == null) {
+      await deferOfferReminder();
+      return false;
+    }
+    return DateTime.now().millisecondsSinceEpoch >= reminderAfter;
+  }
+
+  Future<void> deferOfferReminder() => _box.put(
+    _offerReminderAfterKey,
+    DateTime.now().add(_offerReminderInterval).millisecondsSinceEpoch,
+  );
+
+  Future<void> enableFromOfferReminder() async {
+    if (await NotificationService().hasNotificationPermission()) {
+      await toggleNotifications(true);
+      return;
+    }
+
+    await _box.put(_key, true);
+    if (!await Geolocator.openAppSettings()) {
+      CustomSnackBar.warning(
+        'Notifications are off',
+        'Open your device settings and allow notifications for Kissan Fresh.',
+      );
     }
   }
 
@@ -39,6 +96,7 @@ class NotificationController extends FeatureController {
       if (!value) {
         isNotificationsEnabled.value = false;
         await _box.put(_key, false);
+        await deferOfferReminder();
         await NotificationService().deleteTokenFromFirestore();
         return;
       }
@@ -49,7 +107,6 @@ class NotificationController extends FeatureController {
           .requestNotificationPermission();
       if (!permissionGranted) {
         isNotificationsEnabled.value = false;
-        await _box.put(_key, false);
         CustomSnackBar.warning(
           'Notifications remain off',
           'Permission was not granted. You can enable it later from device settings.',
@@ -58,6 +115,7 @@ class NotificationController extends FeatureController {
       }
 
       await _box.put(_key, true);
+      await _box.delete(_offerReminderAfterKey);
       isNotificationsEnabled.value = true;
       await NotificationService().enableNotifications();
       CustomSnackBar.success(
@@ -65,11 +123,9 @@ class NotificationController extends FeatureController {
         'Order updates and offers are now turned on.',
       );
     } catch (_) {
-      isNotificationsEnabled.value = false;
-      await _box.put(_key, false);
-      CustomSnackBar.error(
-        'Could not enable notifications',
-        'Please try again in a moment.',
+      CustomSnackBar.warning(
+        'Could not finish setting up notifications',
+        'Open the app again to retry registration.',
       );
     } finally {
       isUpdating.value = false;

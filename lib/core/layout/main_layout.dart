@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kissanfresh/features/account/presentation/widgets/offer_notification_reminder.dart';
 import 'package:kissanfresh/features/cart/application/cart_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:kissanfresh/core/observable.dart';
@@ -99,12 +100,14 @@ class MainLayout extends StatelessWidget {
         ),
       ),
       // Use custom LazyTabBuilder to preserve state and lazy load with Flutter routes
-      body: FieldBuilder(() {
-        return _LazyTabBuilder(
-          currentIndex: barController.currentIndex.value,
-          routes: routes,
-        );
-      }),
+      body: OfferNotificationReminder(
+        child: FieldBuilder(() {
+          return _LazyTabBuilder(
+            currentIndex: barController.currentIndex.value,
+            routes: routes,
+          );
+        }),
+      ),
     );
   }
 

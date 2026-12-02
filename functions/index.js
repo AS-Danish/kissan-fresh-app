@@ -1441,13 +1441,9 @@ exports.onInstantOfferCreated = require("firebase-functions/v2/firestore")
         message.notification.imageUrl = data.imageUrl;
       }
 
+      let fcmMessageId;
       try {
-        await admin.messaging().send(message);
-        console.log(`✅ Instant offer sent for doc ${event.params.docId}`);
-        return event.data.ref.update({
-          status: "SENT",
-          sentAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
+        fcmMessageId = await admin.messaging().send(message);
       } catch (error) {
         console.error(`🚨 Error sending instant offer ${event.params.docId}:`, error);
         return event.data.ref.update({
@@ -1455,6 +1451,12 @@ exports.onInstantOfferCreated = require("firebase-functions/v2/firestore")
           error: error.message,
         });
       }
+      await event.data.ref.update({
+        status: "SENT",
+        sentAt: admin.firestore.FieldValue.serverTimestamp(),
+        fcmMessageId,
+      });
+      console.log("Firebase accepted instant offer", {offerId: event.params.docId, fcmMessageId});
     }
     return null;
   });
@@ -1517,8 +1519,9 @@ exports.processScheduledOffers = require("firebase-functions/v2/scheduler")
           message.notification.imageUrl = data.imageUrl;
         }
 
+        let fcmMessageId;
         try {
-          await admin.messaging().send(message);
+          fcmMessageId = await admin.messaging().send(message);
         } catch (error) {
           console.error(`🚨 Error sending scheduled offer ${doc.id}:`, error);
           await doc.ref.update({
@@ -1530,8 +1533,9 @@ exports.processScheduledOffers = require("firebase-functions/v2/scheduler")
         await doc.ref.update({
           status: "SENT",
           sentAt: admin.firestore.FieldValue.serverTimestamp(),
+          fcmMessageId,
         });
-        console.log(`✅ Scheduled offer sent for doc ${doc.id}`);
+        console.log("Firebase accepted scheduled offer", {offerId: doc.id, fcmMessageId});
       }
 
       console.log(`Processed ${pendingOffersSnap.size} scheduled offers.`);

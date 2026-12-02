@@ -93,9 +93,9 @@ Future<void> bootstrap(AppFlavor flavor) async {
   // Once Flutter UI is ready to paint, remove the native splash screen
   FlutterNativeSplash.remove();
 
-  // Notifications are useful but not required for the first frame. Configure
-  // them in the background and only show the permission prompt from Settings.
-  unawaited(NotificationService().initialize(requestPermission: false));
+  widgetsBinding.addPostFrameCallback((_) {
+    unawaited(NotificationService().initialize());
+  });
 }
 
 class MyApp extends ConsumerWidget {
