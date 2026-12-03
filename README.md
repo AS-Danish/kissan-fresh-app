@@ -547,7 +547,20 @@ For online checkout, Cloud Functions read current prices, validate the coupon an
 
 A Firestore transaction confirms the order once and applies the inventory, slot, rider, and wallet changes. If fulfillment cannot proceed, that same transaction records the failure and queues a refund. The refund worker checks for an existing Razorpay refund before retrying. The app saves the pending order reference locally and checks it after restart or resume. Once the backend has verified a capture, it records the payment before attempting fulfillment. Scheduled reconciliation keeps retrying that verified capture beyond the normal checkout search window until the order is confirmed or a refund is queued.
 
-See [build flavors and checkout rollout](FLAVORS.md) for deployment configuration and integration checks.
+### Checkout rollout
+
+- Verify App Check for the target Android and iOS builds and configure the
+  Razorpay webhook for `order.paid` and `payment.captured`. The webhook signing
+  secret must match `RAZORPAY_WEBHOOK_SECRET` and the gateway must capture the
+  payment for fulfillment to proceed.
+- In the existing Firestore rules, restrict `pending_orders`,
+  `payment_requests`, `direct_order_requests`, and `failed_orders` to backend
+  writes. Preserve the dashboard's authorized reads. The production rules
+  are managed outside this mobile repository.
+- Validate callback loss, app restart, duplicate events, stock/slot changes,
+  and refund retry with Razorpay test credentials. Confirm the currently
+  published client can still authenticate and check out against these callable
+  endpoints before replacing the production functions.
 
 ---
 
@@ -675,7 +688,6 @@ kissan-fresh-ecosystem/
 ├── kissan-fresh-app/                       # 📱 CONSUMER MOBILE APP (Flutter & Riverpod)
 │   ├── lib/
 │   │   ├── main.dart                       # App initialization & Hive setup
-│   │   ├── config/                         # Environment & build flavors
 │   │   ├── features/                       # Catalog, cart, checkout, delivery, orders, account, auth, wishlist
 │   │   │   ├── checkout/data/             # Payment sessions, callable API, and local recovery references
 │   │   │   └── catalog/presentation/      # Catalog screens and feature widgets
@@ -729,8 +741,16 @@ kissan-fresh-ecosystem/
    ```
 3. **Launch Application**:
    ```bash
-   flutter run -t lib/main_prod.dart
+   flutter run
    ```
+   The mobile app connects to the production Firebase project, including when
+   launched in debug mode.
+4. **Build the Android release with Shorebird**:
+   Use JDK 21 to run the project's Gradle wrapper.
+   ```bash
+   shorebird release android --flutter-version=3.47.9
+   ```
+   The Android App Bundle is written to `build/app/outputs/bundle/release/app-release.aab`.
 
 ### 2. Operations Dashboard (`KissanFreshDashboard`)
 

@@ -16,7 +16,6 @@ import 'package:kissanfresh/features/account/domain/user_model.dart';
 import 'package:kissanfresh/features/account/data/user_service.dart';
 import 'package:uuid/uuid.dart';
 import 'package:kissanfresh/features/delivery/data/maps_cache_service.dart';
-import 'package:kissanfresh/config/app_environment.dart';
 import 'package:kissanfresh/routes/app_routes.dart';
 
 class AddressController extends FeatureController {
@@ -60,9 +59,7 @@ class AddressController extends FeatureController {
     super.onInit();
     _settingsBox = Hive.box('user_settings');
     _loadAddressFromHive();
-    if (!AppEnvironment.useFixedDebugLocation) {
-      _refreshSessionToken();
-    }
+    _refreshSessionToken();
     _checkPermission();
   }
 
@@ -129,11 +126,6 @@ class AddressController extends FeatureController {
   }
 
   Future<void> _checkPermission() async {
-    if (AppEnvironment.useFixedDebugLocation) {
-      _applyFixedDebugLocation();
-      return;
-    }
-
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       AppNavigator.defaultDialog(
@@ -186,11 +178,6 @@ class AddressController extends FeatureController {
   }
 
   Future<void> getCurrentLocation() async {
-    if (AppEnvironment.useFixedDebugLocation) {
-      _applyFixedDebugLocation();
-      return;
-    }
-
     if (!isLocationEnabled.value) {
       await _checkPermission();
       if (!isLocationEnabled.value) return;
@@ -219,10 +206,6 @@ class AddressController extends FeatureController {
 
   // Called when user explicitly taps map
   void onMapTap(LatLng position) {
-    if (AppEnvironment.useFixedDebugLocation) {
-      _applyFixedDebugLocation();
-      return;
-    }
     selectedLocation.value = position;
     currentAddress.value = 'Fetching address...';
     _reverseGeocode(position);
@@ -230,10 +213,6 @@ class AddressController extends FeatureController {
   }
 
   Future<void> _reverseGeocode(LatLng point) async {
-    if (AppEnvironment.useFixedDebugLocation) {
-      _applyFixedDebugLocation();
-      return;
-    }
     _geocodeDebounce?.cancel();
 
     _geocodeDebounce = Timer(const Duration(milliseconds: 800), () async {
@@ -257,12 +236,6 @@ class AddressController extends FeatureController {
   Timer? _autocompleteDebounce;
 
   void onSearchChanged(String query) {
-    if (AppEnvironment.useFixedDebugLocation) {
-      searchInput.value = query;
-      predictions.clear();
-      isSearching.value = false;
-      return;
-    }
     searchInput.value = query; // Update observable for FieldBuilder
     if (query.trim().isEmpty) {
       predictions.clear();
@@ -285,10 +258,6 @@ class AddressController extends FeatureController {
   }
 
   Future<void> searchAddress(String query, {String? placeId}) async {
-    if (AppEnvironment.useFixedDebugLocation) {
-      _applyFixedDebugLocation();
-      return;
-    }
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
 
@@ -332,21 +301,6 @@ class AddressController extends FeatureController {
     } finally {
       isLoading.value = false;
     }
-  }
-
-  void _applyFixedDebugLocation() {
-    const location = LatLng(
-      AppEnvironment.debugLatitude,
-      AppEnvironment.debugLongitude,
-    );
-    selectedLocation.value = location;
-    currentAddress.value = AppEnvironment.debugAddress;
-    searchController.text = AppEnvironment.debugAddress;
-    isLocationEnabled.value = true;
-    isLoading.value = false;
-    predictions.clear();
-    isSearching.value = false;
-    notifyChanged();
   }
 
   void saveFinalAddress() {

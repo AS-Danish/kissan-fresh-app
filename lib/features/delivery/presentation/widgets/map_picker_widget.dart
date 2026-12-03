@@ -4,7 +4,6 @@ import 'package:kissanfresh/core/observable.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:kissanfresh/core/utils/app_theme.dart';
 import 'package:kissanfresh/features/delivery/application/address_controller.dart';
-import 'package:kissanfresh/config/app_environment.dart';
 
 class MapPickerWidget extends ConsumerStatefulWidget {
   final AddressController controller;
@@ -29,42 +28,6 @@ class _MapPickerWidgetState extends ConsumerState<MapPickerWidget> {
 
   @override
   Widget build(BuildContext context) {
-    if (AppEnvironment.useFixedDebugLocation) {
-      return ColoredBox(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.location_on_rounded,
-                  size: 64,
-                  color: Theme.of(context).primaryColor,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Fixed debug location',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  AppEnvironment.debugAddress,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${AppEnvironment.debugLatitude}, ${AppEnvironment.debugLongitude}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
     bool isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
     return FieldBuilder(() {

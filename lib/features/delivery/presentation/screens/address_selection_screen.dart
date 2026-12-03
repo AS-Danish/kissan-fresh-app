@@ -6,7 +6,6 @@ import 'package:kissanfresh/features/delivery/application/address_controller.dar
 import 'package:kissanfresh/features/delivery/presentation/widgets/map_picker_widget.dart';
 import 'package:kissanfresh/features/delivery/presentation/widgets/location_search_bar.dart';
 import 'package:kissanfresh/features/delivery/presentation/widgets/location_confirm_sheet.dart';
-import 'package:kissanfresh/config/app_environment.dart';
 
 class AddressSelectionScreen extends ConsumerWidget {
   const AddressSelectionScreen({super.key});
@@ -40,30 +39,28 @@ class AddressSelectionScreen extends ConsumerWidget {
           MapPickerWidget(controller: controller),
 
           // Search Bar
-          if (!AppEnvironment.useFixedDebugLocation)
-            Positioned(
-              top: 16,
-              left: 16,
-              right: 16,
-              child: LocationSearchBar(controller: controller),
-            ),
+          Positioned(
+            top: 16,
+            left: 16,
+            right: 16,
+            child: LocationSearchBar(controller: controller),
+          ),
 
           // My Location FAB
-          if (!AppEnvironment.useFixedDebugLocation)
-            Positioned(
-              right: 16,
-              bottom: 220,
-              child: FloatingActionButton(
-                heroTag: 'my_location_btn',
-                backgroundColor: Theme.of(context).colorScheme.surface,
-                elevation: 4,
-                onPressed: controller.getCurrentLocation,
-                child: Icon(
-                  Icons.my_location,
-                  color: Theme.of(context).primaryColor,
-                ),
+          Positioned(
+            right: 16,
+            bottom: 220,
+            child: FloatingActionButton(
+              heroTag: 'my_location_btn',
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              elevation: 4,
+              onPressed: controller.getCurrentLocation,
+              child: Icon(
+                Icons.my_location,
+                color: Theme.of(context).primaryColor,
               ),
             ),
+          ),
 
           // Bottom Confirm Sheet
           Positioned(

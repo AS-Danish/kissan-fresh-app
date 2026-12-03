@@ -21,7 +21,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:async';
 
 import 'package:kissanfresh/firebase_options.dart';
-import 'package:kissanfresh/config/app_environment.dart';
 
 import 'package:kissanfresh/features/account/data/notification_service.dart';
 
@@ -31,29 +30,14 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint("Handling a background message: ${message.messageId}");
 }
 
-// Plain `flutter run` and Android Studio's generated main.dart configuration
-// intentionally start the isolated development environment. Production builds
-// must use lib/main_prod.dart with --flavor prod.
-Future<void> main() => bootstrap(AppFlavor.dev);
-
-Future<void> bootstrap(AppFlavor flavor) async {
-  AppEnvironment.flavor = flavor;
+Future<void> main() async {
   WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
-  if (AppEnvironment.isDebug) {
-    // The dev flavor must receive android/app/src/dev/google-services.json
-    // from the separate debug Firebase project.
-    await Firebase.initializeApp();
-    if (Firebase.app().options.projectId == 'kissanfresh-a72c1') {
-      throw StateError('The dev flavor cannot connect to production Firebase.');
-    }
-  } else {
-    await Future.wait([
-      dotenv.load(fileName: ".env"),
-      Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform),
-    ]);
-  }
+  await Future.wait([
+    dotenv.load(fileName: ".env"),
+    Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform),
+  ]);
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
   // Pass all uncaught "fatal" errors from the framework to Crashlytics
@@ -113,7 +97,7 @@ class MyApp extends ConsumerWidget {
         scaffoldMessengerKey: AppNavigator.messengerKey,
         navigatorObservers: [AppNavigator.observer],
         debugShowCheckedModeBanner: false,
-        title: AppEnvironment.appTitle,
+        title: 'Kissan Fresh',
         theme: theme.lightTheme,
         darkTheme: theme.darkTheme,
         themeMode: theme.themeMode,
