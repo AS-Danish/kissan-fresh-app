@@ -17,6 +17,7 @@ import 'package:kissanfresh/features/account/data/user_service.dart';
 import 'package:uuid/uuid.dart';
 import 'package:kissanfresh/features/delivery/data/maps_cache_service.dart';
 import 'package:kissanfresh/config/app_environment.dart';
+import 'package:kissanfresh/routes/app_routes.dart';
 
 class AddressController extends FeatureController {
   final Ref ref;
@@ -378,9 +379,10 @@ class AddressController extends FeatureController {
       _settingsBox.put('last_known_lng', selectedLocation.value.longitude);
     }
 
-    // Save to user profile if authenticated
+    // Onboarding saves the selected address with the rest of the profile.
     final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser != null) {
+    if (currentUser != null &&
+        !AppNavigator.hasRoute(AppRoutes.onboardingRoute)) {
       final newAddress = AddressModel(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         type: selectedAddressType.value,

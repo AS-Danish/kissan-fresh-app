@@ -18,12 +18,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AuthController extends FeatureController {
   final Ref ref;
 
-  AuthController(this.ref);
+  AuthController(this.ref, {AuthService? authService, UserService? userService})
+    : _authService = authService ?? AuthService(),
+      _userService = userService ?? UserService();
 
-  final AuthService _authService = AuthService();
-  final UserService _userService = UserService();
+  final AuthService _authService;
+  final UserService _userService;
   late Observable<User?> firebaseUser;
   StreamSubscription<User?>? _authSubscription;
+  bool _verifyingOtp = false;
 
   // Observables for UI
   var verificationId = Observable('');
@@ -44,40 +47,14 @@ class AuthController extends FeatureController {
     _authSubscription = _authService.authStateChanges.listen(
       (user) => firebaseUser.value = user,
     );
-    observeField(firebaseUser, _setInitialScreen);
   }
 
-  void _setInitialScreen(User? user) async {
-    // This logic can be used to redirect, but since we have a hybrid approach
-    // where home is always visible, we might not want to force redirect on init for everyone
-    // unless they are in a protected route.
-    // However, if the user IS logged in, we MUST verify onboarding status.
-    if (user != null) {
-      debugPrint("User is logged in: ${user.phoneNumber}");
+  Future<bool> needsOnboardingAtStartup() async {
+    final user = _authService.currentUser;
+    if (user == null) return false;
 
-      // Ensure FCM token is saved now that the user session is restored
-      await NotificationService().saveTokenToFirestore();
-
-      // Fetch user data from firestore to check onboarding
-      final userModel = await _userService.getUser(user.uid);
-
-      if (userModel == null || !userModel.onboardingCompleted) {
-        // Profile is incomplete! Force them to onboarding screen
-        debugPrint(
-          "User onboarding is incomplete. Forcing redirect to onboarding.",
-        );
-        AppNavigator.offAllNamed(AppRoutes.onboardingRoute);
-      } else {
-        // User is fully onboarded.
-        // If we are on login screen, or onboarding screen by mistake, go home
-        if (AppNavigator.currentRoute == AppRoutes.loginScreen ||
-            AppNavigator.currentRoute == AppRoutes.onboardingRoute) {
-          AppNavigator.offAllNamed(AppRoutes.mainLayout);
-        }
-      }
-    } else {
-      debugPrint("User is logged out");
-    }
+    final profile = await _userService.getUser(user.uid);
+    return profile?.onboardingCompleted != true;
   }
 
   @override
@@ -130,10 +107,9 @@ class AuthController extends FeatureController {
         phoneNumber: '+91$phone',
         onVerificationCompleted: (PhoneAuthCredential credential) async {
           // Auto-resolution on Android devices
-          await _authService.signInWithCredential(credential);
-          isLoading.value = false;
-          if (AppNavigator.isDialogOpen) AppNavigator.back();
-          _handleSuccess();
+          await _verifyAndContinue(
+            () => _authService.signInWithCredential(credential),
+          );
         },
         onVerificationFailed: (FirebaseAuthException e) {
           isLoading.value = false;
@@ -147,8 +123,9 @@ class AuthController extends FeatureController {
           );
         },
         onCodeSent: (String vId, int? resendToken) {
+          if (_authService.currentUser != null) return;
           verificationId.value = vId;
-          isLoading.value = false;
+          if (!_verifyingOtp) isLoading.value = false;
           if (AppNavigator.isDialogOpen) AppNavigator.back();
           _startResendTimer();
           // Navigate to OTP Screen if not already there
@@ -200,11 +177,13 @@ class AuthController extends FeatureController {
     if (isLoading.value) return;
 
     if (!await NetworkService.isConnected()) {
+      if (AppNavigator.isDialogOpen) AppNavigator.back();
       NetworkService.showNoInternetSnackbar();
       return;
     }
 
     if (smsCode.isEmpty || smsCode.length != 6) {
+      if (AppNavigator.isDialogOpen) AppNavigator.back();
       CustomSnackBar.show(
         "Error",
         "Please enter a valid 6-digit OTP",
@@ -215,17 +194,25 @@ class AuthController extends FeatureController {
       return;
     }
 
-    isLoading.value = true;
-    try {
-      await _authService.signInWithSmsCode(
+    await _verifyAndContinue(
+      () => _authService.signInWithSmsCode(
         verificationId: verificationId.value,
         smsCode: smsCode,
-      );
-      isLoading.value = false;
-      if (AppNavigator.isDialogOpen) AppNavigator.back();
-      _handleSuccess();
+      ),
+    );
+  }
+
+  Future<void> _verifyAndContinue(
+    Future<UserCredential> Function() signIn,
+  ) async {
+    if (_verifyingOtp || _authService.currentUser != null) return;
+    _verifyingOtp = true;
+    isLoading.value = true;
+    try {
+      final user = (await signIn()).user;
+      if (user == null) throw StateError('Sign-in returned no user');
+      await _handleSuccess(user);
     } catch (e) {
-      isLoading.value = false;
       if (AppNavigator.isDialogOpen) AppNavigator.back();
       CustomSnackBar.show(
         "Invalid OTP",
@@ -234,49 +221,42 @@ class AuthController extends FeatureController {
         backgroundColor: Colors.redAccent,
         colorText: Colors.white,
       );
+    } finally {
+      _verifyingOtp = false;
+      isLoading.value = false;
     }
   }
 
-  void _handleSuccess() async {
+  Future<void> _handleSuccess(User user) async {
     _countdownTimer?.cancel();
-    final user = _authService.currentUser;
-    if (user != null) {
-      final userModel = await _userService.getUser(user.uid);
-      final bool isFullyOnboarded =
-          userModel != null && userModel.onboardingCompleted;
+    final userModel = await _userService.getUser(user.uid);
+    if (isClosed || _authService.currentUser?.uid != user.uid) return;
+    if (AppNavigator.isDialogOpen) AppNavigator.back();
 
-      if (isFullyOnboarded) {
-        // Save FCM token after successful login
-        await NotificationService().saveTokenToFirestore();
-
-        // Populate global location logic via Firestore Profile
-        if (userModel.address != null && userModel.address!.isNotEmpty) {
-          ref.read(locationServiceProvider).currentAddress.value =
-              userModel.address!;
-        }
-
-        AppNavigator.offAllNamed(
-          AppRoutes.mainLayout,
-        ); // Clear stack and go home
-        CustomSnackBar.show(
-          "Success",
-          "Logged in successfully!",
-          snackPosition: SnackPosition.bottom,
-          backgroundColor: Colors.green,
-          colorText: Colors.white,
-        );
-      } else {
-        AppNavigator.offAllNamed(AppRoutes.onboardingRoute);
-        CustomSnackBar.show(
-          "Welcome!",
-          "Please complete your profile to continue.",
-          snackPosition: SnackPosition.bottom,
-          backgroundColor: Colors.blueAccent,
-          colorText: Colors.white,
-        );
+    if (userModel != null && userModel.onboardingCompleted) {
+      unawaited(NotificationService().restoreRegistration());
+      final address = userModel.address;
+      if (address != null && address.isNotEmpty) {
+        ref.read(locationServiceProvider).currentAddress.value = address;
       }
-    } else {
+
       AppNavigator.offAllNamed(AppRoutes.mainLayout);
+      CustomSnackBar.show(
+        "Success",
+        "Logged in successfully!",
+        snackPosition: SnackPosition.bottom,
+        backgroundColor: Colors.green,
+        colorText: Colors.white,
+      );
+    } else {
+      AppNavigator.offAllNamed(AppRoutes.onboardingRoute);
+      CustomSnackBar.show(
+        "Welcome!",
+        "Please complete your profile to continue.",
+        snackPosition: SnackPosition.bottom,
+        backgroundColor: Colors.blueAccent,
+        colorText: Colors.white,
+      );
     }
   }
 

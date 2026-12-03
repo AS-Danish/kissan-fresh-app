@@ -207,13 +207,19 @@ class NotificationService with WidgetsBindingObserver {
 
   void _handleNotificationData(Map<String, dynamic> data) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (AppNavigator.hasRoute(AppRoutes.onboardingRoute) ||
+          AppNavigator.hasRoute(AppRoutes.otpVerificationRoute) ||
+          AppNavigator.hasRoute(AppRoutes.loginScreen)) {
+        return;
+      }
       final type = data['type']?.toString() ?? '';
       if (type.startsWith('ORDER_')) {
         AppNavigator.toNamed(
           AppRoutes.myOrdersRoute,
           arguments: {'highlightOrderId': data['orderId']?.toString()},
         );
-      } else if (type == 'OFFER_NOTIFICATION') {
+      } else if (type == 'OFFER_NOTIFICATION' &&
+          !AppNavigator.hasRoute(AppRoutes.auth)) {
         AppNavigator.offAllNamed(AppRoutes.mainLayout);
       }
     });

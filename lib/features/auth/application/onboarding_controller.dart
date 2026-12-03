@@ -39,6 +39,8 @@ class OnboardingController extends FeatureController {
   }
 
   Future<void> submit() async {
+    if (isLoading.value) return;
+
     final name = nameController.text.trim();
     final address = addressController.text.trim();
     final email = emailController.text.trim();
@@ -91,12 +93,14 @@ class OnboardingController extends FeatureController {
       );
 
       await _userService.createUser(userModel);
+      if (isClosed ||
+          FirebaseAuth.instance.currentUser?.uid != currentUser.uid) {
+        return;
+      }
       unawaited(NotificationService().restoreRegistration());
 
       // Sync address globally to LocationService for immediate use
       ref.read(locationServiceProvider).currentAddress.value = address;
-
-      isLoading.value = false;
 
       AppNavigator.offAllNamed(AppRoutes.mainLayout);
       CustomSnackBar.show(
@@ -107,7 +111,6 @@ class OnboardingController extends FeatureController {
         colorText: Colors.white,
       );
     } catch (e) {
-      isLoading.value = false;
       CustomSnackBar.show(
         'Error',
         'Could not complete onboarding. Try again.',
@@ -115,6 +118,8 @@ class OnboardingController extends FeatureController {
         backgroundColor: Colors.redAccent,
         colorText: Colors.white,
       );
+    } finally {
+      isLoading.value = false;
     }
   }
 }

@@ -8,6 +8,8 @@ import 'package:kissanfresh/core/navigation.dart';
 import 'package:kissanfresh/core/services/network_service.dart';
 import 'package:kissanfresh/core/layout/main_layout.dart';
 import 'package:kissanfresh/core/screens/service_not_available_screen.dart';
+import 'package:kissanfresh/features/auth/application/auth_controller.dart';
+import 'package:kissanfresh/routes/app_routes.dart';
 import 'dart:async';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -164,6 +166,15 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
         return; // ForceUpdateScreen already handled by UpdateController
       }
       // ---------------------------------------------
+
+      final needsOnboarding = await ref
+          .read(authControllerProvider)
+          .needsOnboardingAtStartup();
+      if (!mounted) return;
+      if (needsOnboarding) {
+        AppNavigator.offAllNamed(AppRoutes.onboardingRoute);
+        return;
+      }
 
       // Smooth fade transition into the app
       AppNavigator.offAll(

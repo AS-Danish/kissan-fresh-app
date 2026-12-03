@@ -15,6 +15,9 @@ class AppNavigator extends NavigatorObserver {
       context == null ? 0 : MediaQuery.sizeOf(context!).height;
   static String get currentRoute =>
       _routes.reversed.whereType<PageRoute>().firstOrNull?.settings.name ?? '';
+  static bool hasRoute(String name) => _routes.whereType<PageRoute>().any(
+    (route) => route.settings.name == name,
+  );
   static bool get isDialogOpen => _routes.lastOrNull is DialogRoute;
 
   @override

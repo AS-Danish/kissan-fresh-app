@@ -59,9 +59,7 @@ abstract class AppRoutes {
   static Widget page(RouteSettings settings) {
     final signedIn = FirebaseAuth.instance.currentUser != null;
     var name = settings.name;
-    if (signedIn && (name == loginScreen || name == otpVerificationRoute)) {
-      name = mainLayout;
-    } else if (!signedIn &&
+    if (!signedIn &&
         {profileRoute, accountDeletionRoute, walletRoute}.contains(name)) {
       name = loginScreen;
     }
