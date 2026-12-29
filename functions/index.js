@@ -7,6 +7,7 @@ const { signatureMatches, paymentMatches, orderPricing, deductOrderStock } = req
 const { HttpsError } = require("firebase-functions/v2/https");
 const Razorpay = require("razorpay");
 const {executeOrderFulfillment} = require("./order-fulfillment");
+const {readCoupon, publicCouponPayload, recordCouponRedemption} = require("./coupon-service");
 
 function paymentGateway() {
   const keyId = process.env.RAZORPAY_KEY?.trim();
@@ -31,17 +32,7 @@ async function priceOrder(reader, order, uid) {
     .filter((snap) => snap.exists).map((snap) => [snap.id, snap.data()]));
   let coupon;
   if (order.couponCode) {
-    const query = db.collection("coupons")
-      .where("code", "==", String(order.couponCode).trim().toUpperCase()).limit(1);
-    const snapshot = await reader.get(query);
-    coupon = snapshot.docs[0]?.data();
-    if (coupon?.maxUsesPerUser != null) {
-      const prior = await reader.get(db.collection("orders").where("userId", "==", uid)
-        .where("couponCode", "==", coupon.code).limit(coupon.maxUsesPerUser || 1));
-      if (prior.size >= coupon.maxUsesPerUser) {
-        throw new HttpsError("failed-precondition", "Coupon usage limit reached.");
-      }
-    }
+    coupon = (await readCoupon(reader, db, order.couponCode, uid)).coupon;
   }
   const wallet = order.walletAppliedPaise > 0
     ? await reader.get(db.collection("debug_wallet_accounts").doc(uid)) : null;
@@ -86,6 +77,28 @@ exports.getDebugWallet = debugWalletFunctions.getDebugWallet;
 exports.previewDebugOrderAdjustment = debugWalletFunctions.previewDebugOrderAdjustment;
 exports.createDebugOrderAdjustment = debugWalletFunctions.createDebugOrderAdjustment;
 exports.refundWalletToBank = debugWalletFunctions.refundWalletToBank;
+
+const couponOnCall = require("firebase-functions/v2/https").onCall;
+exports.validateCoupon = couponOnCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to use coupons.");
+  const result = await readCoupon(
+    {get: (ref) => ref.get()},
+    db,
+    request.data?.code,
+    request.auth.uid,
+  );
+  return publicCouponPayload(result.couponDoc);
+});
+
+exports.getPublicCoupons = couponOnCall(async (request) => {
+  const productType = typeof request.data?.productType === "string"
+    ? request.data.productType : null;
+  let query = db.collection("coupons").where("isActive", "==", true);
+  if (productType) query = query.where("productType", "==", productType);
+  const snapshot = await query.limit(100).get();
+  return {coupons: snapshot.docs.filter((doc) => doc.data().visibility !== "secret")
+    .map(publicCouponPayload)};
+});
 
 /**
  * Haversine formula to calculate distance between two points in km.
@@ -398,21 +411,10 @@ exports.createOrder = require("firebase-functions/v2/https")
           }
 
           let couponDoc = null;
+          let couponUse = null;
           if (orderData.couponCode) {
-            const couponQuery = db.collection("coupons")
-              .where("code", "==", orderData.couponCode.toString().trim().toUpperCase())
-              .limit(1);
-            const couponSnapshot = await transaction.get(couponQuery);
-            if (couponSnapshot.empty) {
-              throw new HttpsError("failed-precondition", "The selected coupon is no longer available.");
-            }
-            couponDoc = couponSnapshot.docs[0];
-            const coupon = couponDoc.data();
-            const usageLimit = Number(coupon.totalUsageLimit || 0);
-            const usageCount = Number(coupon.currentUsageCount || 0);
-            if (!coupon.isActive || (usageLimit > 0 && usageCount >= usageLimit)) {
-              throw new HttpsError("failed-precondition", "The selected coupon has expired or reached its usage limit.");
-            }
+            couponUse = await readCoupon(transaction, db, orderData.couponCode, auth.uid);
+            couponDoc = couponUse.couponDoc;
           }
 
           const uniqueProductIds = [...new Set(orderData.items.map((item) => item.productId))];
@@ -482,9 +484,11 @@ exports.createOrder = require("firebase-functions/v2/https")
           }
 
           if (couponDoc) {
-            transaction.update(couponDoc.ref, {
-              currentUsageCount: admin.firestore.FieldValue.increment(1),
-            });
+            recordCouponRedemption({transaction, db, admin, couponUse,
+              uid: auth.uid, orderId: shortId,
+              discountAmount: orderData.couponDiscount,
+              orderTotal: orderData.totalAmount, source: "direct_order",
+              userEmail: auth.token?.email || null, userName: customerName});
           }
 
           const newSlotAssignedOrders =

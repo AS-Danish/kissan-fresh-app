@@ -15,6 +15,7 @@ import 'package:kissanfresh/features/catalog/domain/category_item_model.dart';
 import 'package:kissanfresh/features/cart/domain/coupon_model.dart';
 import 'package:kissanfresh/features/catalog/domain/section_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:kissanfresh/core/services/cache_service.dart';
 import 'package:kissanfresh/core/utils/icon_utils.dart';
 
@@ -513,13 +514,15 @@ class HomepageController extends FeatureController {
   Future<void> fetchActiveCoupons() async {
     try {
       isLoadingCoupons.value = true;
-      final snapshot = await _firestore
-          .collection('coupons')
-          .where('isActive', isEqualTo: true)
-          .get();
-
-      final fetchedCoupons = snapshot.docs
-          .map((doc) => CouponModel.fromJson(doc.data()))
+      final response = await FirebaseFunctions.instance
+          .httpsCallable('getPublicCoupons')
+          .call({'productType': currentOrigin});
+      final data = Map<String, dynamic>.from(response.data as Map);
+      final fetchedCoupons = (data['coupons'] as List<dynamic>? ?? [])
+          .map(
+            (coupon) =>
+                CouponModel.fromJson(Map<String, dynamic>.from(coupon as Map)),
+          )
           .toList();
 
       activeCoupons.assignAll(fetchedCoupons);

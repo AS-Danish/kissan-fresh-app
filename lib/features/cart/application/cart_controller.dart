@@ -169,26 +169,20 @@ class CartController extends FeatureController with WidgetsBindingObserver {
 
     try {
       isApplyingCoupon.value = true;
-      final querySnapshot = await _firestore
-          .collection('coupons')
-          .where('code', isEqualTo: normalizedCode)
-          .where('isActive', isEqualTo: true)
-          .where('productType', isEqualTo: currentOrigin)
-          .limit(1)
-          .get();
-
-      if (querySnapshot.docs.isEmpty) {
-        CustomSnackBar.show(
-          'Invalid Coupon',
-          'The coupon code you entered is not valid.',
-          backgroundColor: Colors.red,
-          colorText: Colors.white,
-        );
-        return;
-      }
-
-      final coupon = CouponModel.fromJson(querySnapshot.docs.first.data());
+      final response = await FirebaseFunctions.instance
+          .httpsCallable('validateCoupon')
+          .call({'code': normalizedCode});
+      final coupon = CouponModel.fromJson(
+        Map<String, dynamic>.from(response.data as Map),
+      );
       await applyCouponModel(coupon);
+    } on FirebaseFunctionsException catch (error) {
+      CustomSnackBar.show(
+        'Invalid Coupon',
+        error.message ?? 'The coupon code is not available.',
+        backgroundColor: Colors.red,
+        colorText: Colors.white,
+      );
     } catch (e) {
       debugPrint("Error applying coupon: $e");
     } finally {
@@ -206,26 +200,6 @@ class CartController extends FeatureController with WidgetsBindingObserver {
         colorText: Colors.white,
       );
       return;
-    }
-
-    // Secondary check for per-user limit (requires DB fetch)
-    if (coupon.maxUsesPerUser != null) {
-      final userOrders = await _firestore
-          .collection('orders')
-          .where('userId', isEqualTo: _authController.firebaseUser.value!.uid)
-          .where('couponCode', isEqualTo: coupon.code)
-          .count()
-          .get();
-      if (userOrders.count != null &&
-          userOrders.count! >= coupon.maxUsesPerUser!) {
-        CustomSnackBar.show(
-          'Limit Exceeded',
-          'You have already used this coupon maximum times.',
-          backgroundColor: Colors.red,
-          colorText: Colors.white,
-        );
-        return;
-      }
     }
 
     activeCouponModel.value = coupon;

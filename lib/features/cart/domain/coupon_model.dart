@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 class CouponModel {
   final String code;
   final String discountType; // "percentage" or "flat" (or "fixed")
@@ -12,6 +14,9 @@ class CouponModel {
   final String applyTo; // "all", "specific"
   final String productType; // "kissan-fresh", "home-food", etc.
   final String description;
+  final String visibility;
+  final DateTime? startsAt;
+  final DateTime? expiresAt;
 
   CouponModel({
     required this.code,
@@ -27,6 +32,9 @@ class CouponModel {
     required this.applyTo,
     required this.productType,
     this.description = '',
+    this.visibility = 'public',
+    this.startsAt,
+    this.expiresAt,
   });
 
   factory CouponModel.fromJson(Map<String, dynamic> json) {
@@ -52,6 +60,9 @@ class CouponModel {
       description:
           json['description'] ??
           "Get ${(json['discountValue'] ?? 0).toInt()}${json['discountType'] == 'percentage' ? '%' : '₹'} off on your order",
+      visibility: json['visibility'] ?? 'public',
+      startsAt: _parseDate(json['startsAt']),
+      expiresAt: _parseDate(json['expiresAt']),
     );
   }
 
@@ -70,6 +81,16 @@ class CouponModel {
       'applyTo': applyTo,
       'productType': productType,
       'description': description,
+      'visibility': visibility,
+      'startsAt': startsAt?.toIso8601String(),
+      'expiresAt': expiresAt?.toIso8601String(),
     };
+  }
+
+  static DateTime? _parseDate(dynamic value) {
+    if (value == null) return null;
+    if (value is DateTime) return value;
+    if (value is Timestamp) return value.toDate();
+    return DateTime.tryParse(value.toString());
   }
 }

@@ -809,298 +809,396 @@ class CartSummaryWidget extends StatelessWidget {
 
     // Pagination: Show first 5
     final displayedCoupons = allCoupons.take(5).toList();
+    final couponCodeController = TextEditingController();
+    bool isApplyingTypedCoupon = false;
 
     AppNavigator.bottomSheet(
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
+      StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
+          final maxSheetHeight = MediaQuery.sizeOf(sheetContext).height * 0.9;
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxSheetHeight),
+            child: Container(
+              padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(32),
                 ),
               ),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Available Coupons',
-                  style: GoogleFonts.montserrat(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.onSurface,
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                if (allCoupons.length > 5)
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
                   Text(
-                    'Showing 5 of ${allCoupons.length}',
+                    'Available Coupons',
                     style: GoogleFonts.montserrat(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            if (displayedCoupons.isEmpty)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.confirmation_num_outlined,
-                        size: 48,
-                        color: Colors.grey.shade300,
+                  if (allCoupons.length > 5)
+                    Text(
+                      'Showing 5 of ${allCoupons.length}',
+                      style: GoogleFonts.montserrat(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey,
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'No coupons available right now',
-                        style: GoogleFonts.montserrat(
-                          color: Colors.grey.shade500,
-                          fontWeight: FontWeight.w600,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              Text(
+                'Have a coupon code?',
+                style: GoogleFonts.montserrat(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: couponCodeController,
+                      textCapitalization: TextCapitalization.characters,
+                      enabled: !isApplyingTypedCoupon,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        hintText: 'Enter coupon code',
+                        prefixIcon: const Icon(Icons.local_offer_outlined),
+                        filled: true,
+                        fillColor: Theme.of(context).scaffoldBackgroundColor,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 14,
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              )
-            else
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: AppNavigator.height * 0.5,
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: displayedCoupons.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final coupon = displayedCoupons[index];
-                    final validationError = controller.getCouponValidation(
-                      coupon,
-                    );
-                    final bool isApplicable = validationError == null;
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    height: 52,
+                    child: FilledButton(
+                      onPressed: isApplyingTypedCoupon
+                          ? null
+                          : () async {
+                              final code = couponCodeController.text.trim();
+                              if (code.isEmpty) {
+                                CustomSnackBar.show(
+                                  'Enter Coupon',
+                                  'Please enter a coupon code.',
+                                  backgroundColor: Colors.orange,
+                                  colorText: Colors.white,
+                                );
+                                return;
+                              }
 
-                    return Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
+                              setSheetState(() => isApplyingTypedCoupon = true);
+                              await controller.applyCoupon(code);
+
+                              if (controller.appliedCoupon.value ==
+                                  code.toUpperCase()) {
+                                couponCodeController.clear();
+                                AppNavigator.back();
+                              } else {
+                                setSheetState(
+                                  () => isApplyingTypedCoupon = false,
+                                );
+                              }
+                            },
+                      child: isApplyingTypedCoupon
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('APPLY'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+
+              if (displayedCoupons.isEmpty)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.confirmation_num_outlined,
+                          size: 48,
+                          color: Colors.grey.shade300,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'No coupons available right now',
+                          style: GoogleFonts.montserrat(
+                            color: Colors.grey.shade500,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: AppNavigator.height * 0.5,
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: displayedCoupons.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final coupon = displayedCoupons[index];
+                      final validationError = controller.getCouponValidation(
+                        coupon,
+                      );
+                      final bool isApplicable = validationError == null;
+
+                      return Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: isApplicable
+                                ? Theme.of(
+                                    context,
+                                  ).primaryColor.withValues(alpha: 0.3)
+                                : Theme.of(
+                                    context,
+                                  ).dividerColor.withValues(alpha: 0.5),
+                          ),
                           color: isApplicable
                               ? Theme.of(
                                   context,
-                                ).primaryColor.withValues(alpha: 0.3)
+                                ).primaryColor.withValues(alpha: 0.02)
                               : Theme.of(
                                   context,
-                                ).dividerColor.withValues(alpha: 0.5),
+                                ).disabledColor.withValues(alpha: 0.05),
                         ),
-                        color: isApplicable
-                            ? Theme.of(
-                                context,
-                              ).primaryColor.withValues(alpha: 0.02)
-                            : Theme.of(
-                                context,
-                              ).disabledColor.withValues(alpha: 0.05),
-                      ),
-                      child: Column(
-                        children: [
-                          Material(
-                            color: Colors.transparent,
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                              onTap: isApplicable
-                                  ? () {
-                                      AppNavigator.back();
-                                      controller.applyCouponModel(coupon);
-                                    }
-                                  : null,
-                              leading: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: isApplicable
-                                      ? Theme.of(
-                                          context,
-                                        ).primaryColor.withValues(alpha: 0.1)
-                                      : Theme.of(
-                                          context,
-                                        ).disabledColor.withValues(alpha: 0.1),
-                                  shape: BoxShape.circle,
+                        child: Column(
+                          children: [
+                            Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
                                 ),
-                                child: Icon(
-                                  Icons.local_offer_outlined,
-                                  color: isApplicable
-                                      ? Theme.of(context).primaryColor
-                                      : Colors.grey,
-                                  size: 20,
-                                ),
-                              ),
-                              title: Row(
-                                children: [
-                                  Text(
-                                    coupon.code,
-                                    style: GoogleFonts.montserrat(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 16,
-                                      color: isApplicable
-                                          ? Theme.of(
-                                              context,
-                                            ).colorScheme.onSurface
-                                          : Theme.of(context)
-                                                .colorScheme
-                                                .onSurface
-                                                .withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  if (coupon.applicableCategory != null)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.orange.withValues(
-                                          alpha: 0.1,
-                                        ),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        '${coupon.applicableCategory} Only',
-                                        style: GoogleFonts.montserrat(
-                                          fontSize: 8,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.orange,
-                                        ),
-                                      ),
-                                    ),
-                                  const Spacer(),
-                                  if (controller.appliedCoupon.value ==
-                                      coupon.code)
-                                    TextButton(
-                                      onPressed: () {
+                                onTap: isApplicable
+                                    ? () {
                                         AppNavigator.back();
-                                        controller.removeCoupon();
-                                      },
-                                      child: Text(
-                                        'REMOVE',
+                                        controller.applyCouponModel(coupon);
+                                      }
+                                    : null,
+                                leading: Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: isApplicable
+                                        ? Theme.of(
+                                            context,
+                                          ).primaryColor.withValues(alpha: 0.1)
+                                        : Theme.of(context).disabledColor
+                                              .withValues(alpha: 0.1),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.local_offer_outlined,
+                                    color: isApplicable
+                                        ? Theme.of(context).primaryColor
+                                        : Colors.grey,
+                                    size: 20,
+                                  ),
+                                ),
+                                title: Row(
+                                  children: [
+                                    Text(
+                                      coupon.code,
+                                      style: GoogleFonts.montserrat(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 16,
+                                        color: isApplicable
+                                            ? Theme.of(
+                                                context,
+                                              ).colorScheme.onSurface
+                                            : Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface
+                                                  .withValues(alpha: 0.3),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    if (coupon.applicableCategory != null)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.orange.withValues(
+                                            alpha: 0.1,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '${coupon.applicableCategory} Only',
+                                          style: GoogleFonts.montserrat(
+                                            fontSize: 8,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.orange,
+                                          ),
+                                        ),
+                                      ),
+                                    const Spacer(),
+                                    if (controller.appliedCoupon.value ==
+                                        coupon.code)
+                                      TextButton(
+                                        onPressed: () {
+                                          AppNavigator.back();
+                                          controller.removeCoupon();
+                                        },
+                                        child: Text(
+                                          'REMOVE',
+                                          style: GoogleFonts.montserrat(
+                                            color: const Color(0xFFEF4444),
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      )
+                                    else if (isApplicable)
+                                      Text(
+                                        'APPLY',
                                         style: GoogleFonts.montserrat(
-                                          color: const Color(0xFFEF4444),
+                                          color: Theme.of(context).primaryColor,
                                           fontWeight: FontWeight.w800,
                                           fontSize: 12,
                                         ),
                                       ),
-                                    )
-                                  else if (isApplicable)
+                                  ],
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const SizedBox(height: 4),
                                     Text(
-                                      'APPLY',
+                                      coupon.description,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: GoogleFonts.montserrat(
-                                        color: Theme.of(context).primaryColor,
-                                        fontWeight: FontWeight.w800,
                                         fontSize: 12,
+                                        color: isApplicable
+                                            ? Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface
+                                                  .withValues(alpha: 0.7)
+                                            : Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface
+                                                  .withValues(alpha: 0.3),
                                       ),
                                     ),
-                                ],
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    coupon.description,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.montserrat(
-                                      fontSize: 12,
-                                      color: isApplicable
-                                          ? Theme.of(context)
-                                                .colorScheme
-                                                .onSurface
-                                                .withValues(alpha: 0.7)
-                                          : Theme.of(context)
-                                                .colorScheme
-                                                .onSurface
-                                                .withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  if (!isApplicable) ...[
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.info_outline,
-                                          size: 12,
-                                          color: Colors.orange,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text(
-                                            validationError,
-                                            style: GoogleFonts.montserrat(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w600,
-                                              color: Colors.orange.shade700,
+                                    if (!isApplicable) ...[
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.info_outline,
+                                            size: 12,
+                                            color: Colors.orange,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: Text(
+                                              validationError,
+                                              style: GoogleFonts.montserrat(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.orange.shade700,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
-                          ),
-                          const Divider(height: 1),
-                          InkWell(
-                            onTap: () =>
-                                _showCouponDetailDialog(context, coupon),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    'View More Information',
-                                    style: GoogleFonts.montserrat(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
+                            const Divider(height: 1),
+                            InkWell(
+                              onTap: () =>
+                                  _showCouponDetailDialog(context, coupon),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      'View More Information',
+                                      style: GoogleFonts.montserrat(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Theme.of(context).primaryColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.keyboard_arrow_down,
+                                      size: 14,
                                       color: Theme.of(context).primaryColor,
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.keyboard_arrow_down,
-                                    size: 14,
-                                    color: Theme.of(context).primaryColor,
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              const SizedBox(height: 32),
+                  ],
                 ),
               ),
-            const SizedBox(height: 32),
-          ],
-        ),
+            ),
+          );
+        },
       ),
       isScrollControlled: true,
     );

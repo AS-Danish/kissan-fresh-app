@@ -1,5 +1,6 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 const {deductOrderStock} = require("./payment-validation");
+const {readCoupon, recordCouponRedemption} = require("./coupon-service");
 
 /**
  * Idempotent Order Fulfillment Helper.
@@ -97,20 +98,14 @@ async function executeOrderFulfillment(
 
       // A. Verify Coupon if present
       let couponDoc = null;
+      let couponUse = null;
       if (draftData.couponCode) {
-        const couponQuery = db.collection("coupons")
-          .where("code", "==", draftData.couponCode.toString().trim().toUpperCase())
-          .limit(1);
-        const couponSnapshot = await transaction.get(couponQuery);
-        if (couponSnapshot.empty) return fail("coupon_unavailable", "The coupon is no longer available.");
-        if (!couponSnapshot.empty) {
-          couponDoc = couponSnapshot.docs[0];
-          const coupon = couponDoc.data();
-          const usageLimit = Number(coupon.totalUsageLimit || 0);
-          const usageCount = Number(coupon.currentUsageCount || 0);
-          if (!coupon.isActive || (usageLimit > 0 && usageCount >= usageLimit)) {
-            return fail("coupon_unavailable", "The coupon is no longer available.");
-          }
+        try {
+          couponUse = await readCoupon(transaction, db, draftData.couponCode, draftData.userId);
+          couponDoc = couponUse.couponDoc;
+        } catch (error) {
+          if (error instanceof HttpsError) return fail("coupon_unavailable", error.message);
+          throw error;
         }
       }
 
@@ -181,9 +176,10 @@ async function executeOrderFulfillment(
       }
 
       if (couponDoc) {
-        transaction.update(couponDoc.ref, {
-          currentUsageCount: admin.firestore.FieldValue.increment(1),
-        });
+        recordCouponRedemption({transaction, db, admin, couponUse,
+          uid: draftData.userId, orderId, discountAmount: draftData.couponDiscount,
+          orderTotal: draftData.totalAmount, source: "paid_order",
+          userEmail: userSnap.data()?.email || null, userName: customerName});
       }
 
       const newSlotAssignedOrders = (selectedSlotDoc.data().assignedOrders || 0) + 1;
